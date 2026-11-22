@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VaultKeep · 个人资产与到期提醒工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Cpath d='M32 12l16 7v12c0 10-7 17-16 21-9-4-16-11-16-21V19z' fill='white'/%3E%3Cpath d='M27 31l5 5 10-11' stroke='%232563EB' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <span class="brand-logo">🛡️</span>
+      <div class="brand-text">
+        <strong>VaultKeep</strong>
+        <span>个人资产 · 到期提醒 · 票据归档</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn ghost" id="btnBackup" type="button">⬇️ 导出完整备份</button>
+      <button class="btn ghost" id="btnSettings" type="button">⚙️ 设置</button>
+      <button class="btn primary" id="btnNew" type="button">＋ 新建资产</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stats" id="stats"></section>
+
+  <section class="card toolbar">
+    <div class="search-box">
+      <span class="search-icon">🔍</span>
+      <input id="search" type="search" placeholder="搜索名称、标签、存放位置/账号、备注…" />
+    </div>
+    <select id="fCategory" title="按分类筛选"><option value="">全部分类</option></select>
+    <select id="fStatus" title="按状态筛选">
+      <option value="all">全部状态</option>
+      <option value="active">生效中（含长期）</option>
+      <option value="expired">已过期</option>
+      <option value="urgent">7天内到期</option>
+      <option value="upcoming">临期提醒</option>
+      <option value="normal">正常</option>
+      <option value="long_term">长期有效</option>
+      <option value="archived">已归档</option>
+    </select>
+    <select id="fCycle" title="按周期筛选">
+      <option value="all">全部周期</option>
+      <option value="once">一次性</option>
+      <option value="monthly">按月</option>
+      <option value="quarterly">按季</option>
+      <option value="yearly">按年</option>
+    </select>
+    <select id="fSort" title="排序">
+      <option value="expire_asc">到期日升序</option>
+      <option value="expire_desc">到期日降序</option>
+      <option value="created_desc">最近创建</option>
+      <option value="created_asc">最早创建</option>
+      <option value="amount_desc">金额从高到低</option>
+      <option value="title_asc">按名称</option>
+    </select>
+    <span class="toolbar-spacer"></span>
+    <button class="btn ghost sm" id="btnCsv" type="button">导出 CSV</button>
+    <button class="btn ghost sm" id="btnXlsx" type="button">导出 Excel</button>
+    <button class="btn ghost sm" id="btnReset" type="button" title="清空搜索与筛选">重置</button>
+  </section>
+
+  <section class="card list-card">
+    <div class="list-head">
+      <h2>资产台账</h2>
+      <span class="muted" id="listCount"></span>
+    </div>
+    <div class="table-scroll">
+      <table id="assetsTable">
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>分类</th>
+            <th class="num">金额</th>
+            <th>购入/生效</th>
+            <th>到期日期</th>
+            <th>状态</th>
+            <th>周期</th>
+            <th>存放位置/账号</th>
+            <th>附件</th>
+            <th class="actions-col">操作</th>
+          </tr>
+        </thead>
+        <tbody id="assetsBody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyState" hidden>
+      <div class="empty-icon">🗃️</div>
+      <h3 id="emptyTitle">还没有在管资产</h3>
+      <p id="emptyDesc">添加第一台设备、一份订阅或一张保单，VaultKeep 会自动为你追踪到期时间。</p>
+      <button class="btn primary" id="emptyNew" type="button">＋ 新建资产</button>
+      <button class="btn ghost" id="emptyReset" type="button" hidden>清除筛选条件</button>
+    </div>
+  </section>
+
+  <footer class="foot muted">数据保存于本地 SQLite · 附件存放于本地磁盘 · 启动与迁移说明见 README.md</footer>
+</main>
+
+<!-- 新建/编辑资产 -->
+<div class="modal" id="modalAsset">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="assetFormTitle">新建资产</h3>
+      <button class="modal-close" data-close="modalAsset" type="button">×</button>
+    </div>
+    <form id="assetForm" novalidate>
+      <div class="form-grid">
+        <div class="field span2">
+          <label>名称 <em>*</em></label>
+          <input id="fTitle" maxlength="120" placeholder="如：MacBook Pro 14 寸 / 主力域名 example.com / 车辆商业险" />
+          <p class="field-error" id="errTitle"></p>
+        </div>
+        <div class="field">
+          <label>分类 <em>*</em></label>
+          <div class="cat-row">
+            <select id="fCategorySel"></select>
+            <button type="button" class="btn ghost sm" id="btnAddCat">＋ 新增</button>
+          </div>
+          <input id="fNewCat" class="hidden" placeholder="输入新分类名，回车保存" maxlength="30" />
+          <p class="field-error" id="errCategory"></p>
+        </div>
+        <div class="field">
+          <label>周期</label>
+          <select id="fCycleSel">
+            <option value="once">一次性 / 无周期</option>
+            <option value="monthly">按月</option>
+            <option value="quarterly">按季</option>
+            <option value="yearly">按年</option>
+          </select>
+          <p class="field-error" id="errCycle"></p>
+        </div>
+        <div class="field">
+          <label>金额</label>
+          <div class="row2">
+            <input id="fAmount" type="number" min="0" step="0.01" placeholder="0.00" />
+            <select id="fCurrency">
+              <option value="CNY">CNY ¥</option>
+              <option value="USD">USD $</option>
+              <option value="EUR">EUR €</option>
+              <option value="JPY">JPY ¥</option>
+              <option value="GBP">GBP £</option>
+              <option value="HKD">HKD HK$</option>
+              <option value="TWD">TWD NT$</option>
+            </select>
+          </div>
+          <p class="field-error" id="errAmount"></p>
+        </div>
+        <div class="field">
+          <label>提前预警天数</label>
+          <input id="fAlert" type="number" min="0" max="3650" placeholder="留空用全局设置" />
+          <p class="hint" id="fAlertHint">留空使用全局设置</p>
+          <p class="field-error" id="errAlert"></p>
+        </div>
+        <div class="field">
+          <label>购入/生效日期</label>
+          <input id="fStart" type="date" />
+          <p class="field-error" id="errStart"></p>
+        </div>
+        <div class="field">
+          <label>到期日期</label>
+          <input id="fExpire" type="date" />
+          <div class="chips">
+            <button type="button" class="chip" data-exp="0">今天</button>
+            <button type="button" class="chip" data-exp="7">+7 天</button>
+            <button type="button" class="chip" data-exp="30">+30 天</button>
+            <button type="button" class="chip" data-exp="365">+1 年</button>
+          </div>
+          <p class="field-error" id="errExpire"></p>
+        </div>
+        <div class="field span2 checkbox-line">
+          <label class="check"><input type="checkbox" id="fNoExpire" /> 长期有效 / 无固定到期日</label>
+        </div>
+        <div class="field span2">
+          <label>存放位置 / 关联账号</label>
+          <input id="fLocation" maxlength="300" placeholder="如：书房抽屉 B2 / Cloudflare 账号 / 支付宝自动扣款" />
+        </div>
+        <div class="field span2">
+          <label>标签</label>
+          <input id="fTags" placeholder="多个标签用逗号分隔，如：重要, 保修期内" />
+        </div>
+        <div class="field span2">
+          <label>备注</label>
+          <textarea id="fNotes" rows="3" maxlength="2000"></textarea>
+        </div>
+        <div class="field span2" id="statusField" hidden>
+          <label>状态</label>
+          <select id="fStatusSel">
+            <option value="active">生效中</option>
+            <option value="archived">已归档 / 已完结</option>
+          </select>
+          <p class="field-error" id="errStatus"></p>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close="modalAsset">取消</button>
+        <button type="submit" class="btn primary" id="assetFormSave">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 附件管理 -->
+<div class="modal" id="modalAttach">
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <h3>📎 附件管理 — <span id="attachAssetTitle"></span></h3>
+      <button class="modal-close" data-close="modalAttach" type="button">×</button>
+    </div>
+    <div class="attach-toolbar">
+      <input type="file" id="attachInput" multiple hidden
+             accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.pdf,.txt,.md,.csv,.xlsx,.xls,.docx,.json" />
+      <button class="btn primary sm" id="btnUpload" type="button">⬆ 上传附件</button>
+      <span class="hint">支持图片（jpg/png/webp/gif/bmp）、PDF 与常见文档，单文件最大 20MB</span>
+    </div>
+    <div class="attach-grid" id="attachGrid"></div>
+    <div class="empty small" id="attachEmpty" hidden>
+      <div class="empty-icon">📄</div>
+      <p>暂无附件，可上传发票、保单 PDF 或设备照片</p>
+    </div>
+  </div>
+</div>
+
+<!-- 附件预览 -->
+<div class="modal" id="modalPreview">
+  <div class="modal-card preview-card">
+    <div class="modal-head">
+      <h3 id="previewTitle"></h3>
+      <div class="modal-head-actions">
+        <a class="btn ghost sm" id="previewDownload" href="#">⬇ 下载</a>
+        <button class="modal-close" data-close="modalPreview" type="button">×</button>
+      </div>
+    </div>
+    <div class="preview-body" id="previewBody"></div>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div class="modal" id="modalSettings">
+  <div class="modal-card wide settings-modal">
+    <div class="modal-head">
+      <h3>⚙️ 设置</h3>
+      <button class="modal-close" data-close="modalSettings" type="button">×</button>
+    </div>
+    <div class="settings-body">
+      <section class="set-section">
+        <h4>提醒与续期</h4>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>默认提前预警天数</b>
+            <p class="hint">到期前这么多天内的条目会标记为「临期提醒」并显示琥珀色预警，条目可单独覆盖</p>
+          </div>
+          <input type="number" id="sAlertDays" min="0" max="3650" class="input-num" />
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>续期顺延基准规则</b>
+            <p class="hint">点击「续费顺延」时从哪个日期推算新到期日，月末日期自动处理（如 1/31 → 2/28）</p>
+          </div>
+          <select id="sRenewBase" class="input-sel">
+            <option value="expire">从原到期日顺延</option>
+            <option value="today">从今天顺延</option>
+          </select>
+        </div>
+      </section>
+      <section class="set-section">
+        <h4>存储</h4>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>附件存储目录</b>
+            <p class="hint" id="sDirHint">当前：</p>
+            <p class="hint">相对路径以数据目录为基准，也支持绝对路径；修改后自动迁移已有附件</p>
+          </div>
+          <input type="text" id="sAttachDir" class="input-txt mono" spellcheck="false" />
+        </div>
+      </section>
+      <section class="set-section">
+        <h4>列表与显示</h4>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>列表默认排序</b>
+            <p class="hint">每次打开页面或开始新搜索时的默认排序方式</p>
+          </div>
+          <select id="sSort" class="input-sel">
+            <option value="expire_asc">到期日升序（最快到期在前）</option>
+            <option value="expire_desc">到期日降序</option>
+            <option value="created_desc">最近创建在前</option>
+            <option value="created_asc">最早创建在前</option>
+            <option value="amount_desc">金额从高到低</option>
+            <option value="title_asc">按名称 A→Z</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>删除前显示确认提示</b>
+            <p class="hint">关闭后删除、归档等操作将直接执行，请谨慎</p>
+          </div>
+          <label class="switch"><input type="checkbox" id="sConfirmDelete" /><span class="slider"></span></label>
+        </div>
+      </section>
+      <section class="set-section">
+        <h4>分类管理</h4>
+        <div id="catManage" class="cat-manage"></div>
+        <div class="cat-add">
+          <input id="sNewCat" maxlength="30" placeholder="输入新分类名称" />
+          <button class="btn ghost sm" id="sAddCatBtn" type="button">添加分类</button>
+        </div>
+        <p class="hint">预设分类不可删除；未被条目使用的自定义分类可以删除</p>
+      </section>
+      <section class="set-section">
+        <h4>数据导出与备份</h4>
+        <div class="setting-row">
+          <div class="setting-info">
+            <b>导出完整备份</b>
+            <p class="hint">将 SQLite 数据库、完整 JSON 数据与全部附件打包为一个 zip 下载，便于本地迁移</p>
+          </div>
+          <button class="btn ghost" id="sBackupBtn" type="button">⬇ 导出完整备份</button>
+        </div>
+      </section>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close="modalSettings" type="button">取消</button>
+      <button class="btn primary" id="settingsSave" type="button">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- 续费顺延 -->
+<div class="modal" id="modalRenew">
+  <div class="modal-card small">
+    <div class="modal-head">
+      <h3>🔄 续费顺延</h3>
+      <button class="modal-close" data-close="modalRenew" type="button">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="confirm-msg" id="renewDesc"></p>
+      <div class="field">
+        <label>顺延基准</label>
+        <select id="renewBase">
+          <option value="expire">从原到期日顺延（推荐）</option>
+          <option value="today">从今天顺延（过期较久时使用）</option>
+        </select>
+      </div>
+      <p class="hint" id="renewPreview"></p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close="modalRenew" type="button">取消</button>
+      <button class="btn primary" id="renewOk" type="button">确认续费</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认 -->
+<div class="modal" id="modalConfirm">
+  <div class="modal-card small">
+    <div class="modal-head">
+      <h3 id="confirmTitle">请确认</h3>
+      <button class="modal-close" data-close="modalConfirm" type="button">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="confirm-msg" id="confirmMsg"></p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close="modalConfirm" type="button">取消</button>
+      <button class="btn danger" id="confirmOk" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+<script src="/app.js"></script>
+</body>
+</html>
